@@ -1,0 +1,572 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tyre Plotter</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><circle cx='50' cy='50' r='46' stroke='%23ccc' stroke-width='7' fill='none'/><circle cx='50' cy='50' r='28' stroke='%23888' stroke-width='4' fill='none'/><circle cx='50' cy='50' r='12' fill='%23666'/></svg>">
+<script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #0a0a14; color: #c8c8d0; font-family: 'Segoe UI','Helvetica Neue',Arial,sans-serif; overflow: hidden; height: 100vh; }
+
+  .header {
+    background: linear-gradient(135deg, #0f0f1a, #1a1a2e);
+    border-bottom: 1px solid rgba(255,255,255,0.06);
+    padding: 12px 24px; display: flex; align-items: center; justify-content: space-between;
+    position: relative;
+  }
+  .header h1 { font-size: 18px; font-weight: 700; letter-spacing: 2px; color: #e0e0e0; font-family: 'Consolas','Courier New',monospace; }
+  .header .sub { font-size: 10px; color: #555; letter-spacing: 3px; text-transform: uppercase; margin-top: 1px; }
+
+  /* ══════ FLOATING TOGGLES ══════ */
+  .meas-bar {
+    position: absolute; top: 50%; right: 24px; transform: translateY(-50%);
+    background: rgba(15,15,26,0.95); backdrop-filter: blur(10px);
+    border: 1px solid rgba(255,255,255,0.12); border-radius: 8px;
+    padding: 6px 12px; display: none; align-items: center; gap: 6px;
+    z-index: 10; box-shadow: 0 4px 20px rgba(0,0,0,0.5);
+  }
+  .meas-bar.show { display: flex; }
+  .meas-bar-label { font-size: 8px; color: #666; letter-spacing: 0.5px; text-transform: uppercase; margin-right: 4px; }
+  .meas-chip {
+    padding: 3px 7px; border-radius: 3px; font-size: 9px; font-weight: 700;
+    cursor: pointer; border: 1.5px solid rgba(255,255,255,0.15); transition: all 0.2s;
+    font-family: 'Consolas',monospace; user-select: none;
+  }
+  .meas-chip.on { background: rgba(255,255,255,0.15); color: #fff; border-color: rgba(255,255,255,0.4); box-shadow: 0 2px 8px rgba(255,255,255,0.1); }
+  .meas-chip.off { background: transparent; color: #444; border-color: rgba(255,255,255,0.08); text-decoration: line-through; }
+  .meas-chip:hover { border-color: rgba(255,255,255,0.5); transform: translateY(-1px); }
+
+  .meas-shortcuts {
+    display: flex; gap: 4px; margin-left: 6px; padding-left: 6px;
+    border-left: 1px solid rgba(255,255,255,0.1);
+  }
+  .meas-shortcut { 
+    font-size: 8px; color: #666; cursor: pointer; 
+    padding: 2px 4px; border-radius: 2px; transition: all 0.15s;
+  }
+  .meas-shortcut:hover { color: #aaa; background: rgba(255,255,255,0.05); }
+
+  .app { display: flex; height: calc(100vh - 54px); }
+
+  .sidebar {
+    width: 340px; min-width: 0; background: #0f0f1a;
+    border-right: 1px solid rgba(255,255,255,0.06);
+    padding: 14px; overflow-y: auto;
+    transition: width 0.25s ease, padding 0.25s ease, opacity 0.2s ease;
+  }
+  .sidebar.collapsed { width: 0; padding: 0; overflow: hidden; opacity: 0; border-right: none; }
+  .sidebar::-webkit-scrollbar { width: 5px; }
+  .sidebar::-webkit-scrollbar-thumb { background: #2a2a3e; border-radius: 3px; }
+
+  .sidebar-toggle {
+    width: 26px; height: 26px; border-radius: 4px;
+    background: #161627; border: 1px solid rgba(255,255,255,0.1);
+    color: #888; font-size: 12px; cursor: pointer;
+    display: flex; align-items: center; justify-content: center; transition: all 0.2s;
+  }
+  .sidebar-toggle:hover { background: #1e1e35; color: #ddd; border-color: rgba(255,255,255,0.2); }
+  .sidebar-open { position: fixed; left: 8px; top: 64px; z-index: 20; }
+
+  .section { margin-bottom: 16px; padding-bottom: 14px; border-bottom: 1px solid rgba(255,255,255,0.04); }
+  .section:last-child { border-bottom: none; }
+  .section-title { font-size: 9px; letter-spacing: 2.5px; text-transform: uppercase; color: #555; margin-bottom: 7px; font-weight: 600; }
+
+  .upload-box {
+    border: 2px dashed rgba(255,255,255,0.12); border-radius: 6px;
+    padding: 14px 10px; text-align: center; cursor: pointer;
+    font-size: 11px; color: #666; transition: all 0.2s;
+  }
+  .upload-box:hover { border-color: rgba(255,255,255,0.3); background: rgba(255,255,255,0.02); }
+  .upload-box b { color: #999; }
+
+  .set-item {
+    padding: 6px 8px; margin-bottom: 2px; border-radius: 4px; cursor: pointer;
+    font-size: 11px; display: flex; justify-content: space-between; align-items: center;
+    border: 1px solid transparent; color: #777; transition: all 0.15s;
+  }
+  .set-item:hover { background: rgba(255,255,255,0.03); }
+  .set-item.active { background: rgba(255,255,255,0.06); border-color: rgba(255,255,255,0.1); color: #ddd; }
+  .set-item .del { color: #444; cursor: pointer; padding: 0 4px; font-size: 12px; }
+  .set-item .del:hover { color: #ff4444; }
+  .set-item .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; margin-right: 6px; }
+
+  select {
+    width: 100%; background: #161627; color: #ccc; border: 1px solid #2a2a3e;
+    border-radius: 4px; padding: 5px 7px; font-size: 11px; font-family: inherit; outline: none; cursor: pointer;
+  }
+  .field-label { font-size: 10px; color: #666; margin-bottom: 3px; margin-top: 7px; }
+
+  .db-btn {
+    flex: 1; padding: 6px; border: 1px solid rgba(255,255,255,0.1); border-radius: 4px;
+    background: rgba(255,255,255,0.03); color: #999; font-family: inherit; font-size: 9px;
+    cursor: pointer; transition: all 0.15s;
+  }
+  .db-btn:hover { background: rgba(255,255,255,0.07); color: #ccc; }
+  .db-btn-danger:hover { background: rgba(229,57,53,0.15); color: #ff4444; }
+
+  .stats-wrap { overflow-x: auto; max-height: 350px; overflow-y: auto; border-radius: 4px; }
+  .stats-wrap::-webkit-scrollbar { width: 4px; height: 4px; }
+  .stats-wrap::-webkit-scrollbar-thumb { background: #2a2a3e; border-radius: 2px; }
+  .stats-table { width: 100%; border-collapse: collapse; font-size: 10px; font-family: 'Consolas',monospace; }
+  .stats-table th { padding: 4px 5px; border-bottom: 1px solid rgba(255,255,255,0.1); color: #555; font-size: 9px; letter-spacing: 1px; text-transform: uppercase; text-align: center; position: sticky; top: 0; background: #0f0f1a; }
+  .stats-table td { padding: 3px 5px; text-align: center; color: #aaa; border-bottom: 1px solid rgba(255,255,255,0.02); }
+  .stats-table .w-fl  { color: #ff5252; font-weight: 700; }
+  .stats-table .w-fr  { color: #ffd700; font-weight: 700; }
+  .stats-table .w-rle { color: #29b6f6; font-weight: 700; }
+  .stats-table .w-rli { color: #40c4ff; font-weight: 700; }
+  .stats-table .w-rri { color: #69f0ae; font-weight: 700; }
+  .stats-table .w-rre { color: #66bb6a; font-weight: 700; }
+  .stats-table .avg { color: #ddd; font-weight: 600; }
+  .stats-table .neg { color: #ff5252; }
+  .stats-table .pos { color: #69f0ae; }
+  .stats-table .neutral { color: #555; }
+
+  .main { flex: 1; padding: 14px 18px; overflow-y: auto; position: relative; }
+  .main::-webkit-scrollbar { width: 5px; }
+  .main::-webkit-scrollbar-thumb { background: #2a2a3e; border-radius: 3px; }
+
+  .tabs { display: flex; margin-bottom: 12px; border-bottom: 1px solid rgba(255,255,255,0.06); }
+  .tab {
+    background: transparent; border: none; color: #555; padding: 9px 18px;
+    cursor: pointer; font-family: 'Consolas',monospace; font-size: 12px; letter-spacing: 1px;
+    border-bottom: 2px solid transparent; transition: all 0.2s;
+  }
+  .tab:hover { color: #aaa; }
+  .tab.active { color: #fff; border-bottom-color: #ffd700; }
+
+  .plot-title { text-align: center; margin-bottom: 10px; font-size: 13px; font-weight: 600; color: #ddd; }
+  .plot-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+  .plot-cell { background: #161627; border-radius: 6px; border: 1px solid rgba(255,255,255,0.04); overflow: hidden; }
+  .empty-state { display: flex; align-items: center; justify-content: center; height: 60%; color: #444; font-size: 13px; }
+  .comp-legend { text-align: center; margin-bottom: 12px; font-size: 11px; color: #888; }
+  .comp-legend .solid { border-bottom: 2px solid #888; padding-bottom: 1px; }
+  .comp-legend .dashed { border-bottom: 2px dashed #888; padding-bottom: 1px; }
+  .comp-legend .vs { margin: 0 10px; color: #444; }
+
+  .toast { position: fixed; top: 14px; right: 14px; padding: 8px 14px; border-radius: 5px; font-size: 11px; z-index: 999; animation: fadeIn 0.3s ease; }
+  .toast.ok { background: rgba(67,160,71,0.2); color: #66bb6a; border: 1px solid rgba(67,160,71,0.3); }
+  .toast.err { background: rgba(229,57,53,0.2); color: #ff4444; border: 1px solid rgba(229,57,53,0.3); }
+  @keyframes fadeIn { from { opacity:0; transform:translateY(-8px); } to { opacity:1; transform:translateY(0); } }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div><h1>TYRE PLOTTER</h1><div class="sub">Tread Depth Analysis</div></div>
+  
+  <!-- ══════ MEASUREMENT TOGGLES (NO HEADER) ══════ -->
+  <div class="meas-bar" id="measBar">
+    <span class="meas-bar-label">Measurements</span>
+    <div id="measChips"></div>
+    <div class="meas-shortcuts">
+      <span class="meas-shortcut" id="measAll">All</span>
+      <span class="meas-shortcut" id="measNone">None</span>
+      <span class="meas-shortcut" id="measFL">First/Last</span>
+    </div>
+  </div>
+</div>
+
+<div class="app">
+  <div class="sidebar" id="sidebar">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+      <span style="font-size:9px;letter-spacing:2px;text-transform:uppercase;color:#444">Controls</span>
+      <button class="sidebar-toggle" id="sidebarClose">◀</button>
+    </div>
+
+    <div class="section">
+      <div class="section-title">Upload CSV</div>
+      <div class="upload-box" id="uploadBox">Drop CSV here or <b>click to browse</b>
+        <input type="file" id="fileInput" accept=".csv" multiple style="display:none">
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">Database</div>
+      <div style="display:flex;gap:5px">
+        <button class="db-btn" id="btnExport">⬇ Export</button>
+        <button class="db-btn" id="btnImport">⬆ Import</button>
+        <button class="db-btn db-btn-danger" id="btnClear">✕ Clear</button>
+      </div>
+      <input type="file" id="importInput" accept=".json" style="display:none">
+    </div>
+
+    <div class="section">
+      <div class="section-title">Loaded Sets (<span id="setCount">0</span>)</div>
+      <div id="setList"></div>
+    </div>
+
+    <div class="section" id="compSection" style="display:none">
+      <div class="section-title">Set Comparison</div>
+      <div class="field-label">Set A (solid)</div>
+      <select id="compA"><option value="">Select...</option></select>
+      <div class="field-label">Measurement A</div>
+      <select id="compMA"><option value="mean">Mean</option></select>
+      <div class="field-label">Set B (dashed)</div>
+      <select id="compB"><option value="">Select...</option></select>
+      <div class="field-label">Measurement B</div>
+      <select id="compMB"><option value="mean">Mean</option></select>
+    </div>
+
+    <div class="section" id="statsSection" style="display:none">
+      <div class="section-title">Statistics</div>
+      <div class="stats-wrap" id="statsWrap"></div>
+    </div>
+  </div>
+
+  <div class="main" id="mainArea">
+    <button class="sidebar-toggle sidebar-open" id="sidebarOpen" style="display:none">▶</button>
+    <div class="tabs">
+      <button class="tab active" data-tab="profiles">PROFILES</button>
+      <button class="tab" data-tab="delta">WEAR DELTA</button>
+      <button class="tab" data-tab="comparison">COMPARISON</button>
+    </div>
+    <div id="content"><div class="empty-state">Upload a CSV to begin</div></div>
+  </div>
+</div>
+
+<div id="toast" style="display:none"></div>
+
+<script>
+const WHEELS=['FL','FR','RLE','RLI','RRI','RRE'], HCOLS=['H1','H2','H3','H4','H5'];
+const XLABELS=['H1 (Inner)','H2','H3 (Center)','H4','H5 (Outer)'], XPOS=[1,2,3,4,5];
+
+// ✅ CORES ULTRA VIBRANTES - RACING RED & ELECTRIC GOLD
+const WCOLORS={
+  FL: {base:'#ff5252',title:'FL — Front Left'},
+  FR: {base:'#ffd700',title:'FR — Front Right'},
+  RLE:{base:'#29b6f6',title:'RLE — Rear Left Ext'},
+  RLI:{base:'#40c4ff',title:'RLI — Rear Left Int'},
+  RRI:{base:'#69f0ae',title:'RRI — Rear Right Int'},
+  RRE:{base:'#66bb6a',title:'RRE — Rear Right Ext'},
+};
+const WHEEL_HUES={FL:0,FR:45,RLE:200,RLI:210,RRI:140,RRE:130};
+
+// Shades com MÁXIMA saturação e contraste
+function hslShades(h,n){
+  const o=[];
+  for(let i=0;i<n;i++){
+    const t=n===1?0.5:i/(n-1);
+    o.push(`hsl(${h},${88+t*8}%,${68-t*38}%)`); // MUITO saturado
+  }
+  return o;
+}
+
+const MARKERS=['circle','square','diamond','triangle-up','triangle-down','cross','star','hexagon','pentagon','x','circle','square','diamond','triangle-up','star'];
+const DASHES=['solid','dash','dot','dashdot','longdash','solid','dash','dot','dashdot','longdash','solid','dash','dot','dashdot','longdash'];
+
+const PLOTLY_BASE={
+  paper_bgcolor:'#161627',plot_bgcolor:'#161627',
+  font:{family:"'Segoe UI',sans-serif",color:'#bbb',size:11},
+  margin:{t:36,b:40,l:48,r:52},
+  xaxis:{tickvals:XPOS,ticktext:XLABELS,gridcolor:'rgba(255,255,255,0.04)',zeroline:false,fixedrange:true,tickfont:{size:10,color:'#999'}},
+  yaxis:{gridcolor:'rgba(255,255,255,0.04)',zeroline:false,title:{text:'Depth (mm)',font:{size:10,color:'#777'}},tickfont:{size:10,color:'#999'}},
+  showlegend:false,hovermode:'x unified',
+};
+const PCFG={displaylogo:false,modeBarButtonsToRemove:['lasso2d','select2d','autoScale2d','zoomIn2d','zoomOut2d'],responsive:true};
+
+let tyreSets=[],selectedId=null,activeTab='profiles',visibleM=new Set();
+
+// ── Persistence ──
+function save(){try{localStorage.setItem('tp_sets',JSON.stringify(tyreSets));localStorage.setItem('tp_sel',selectedId||'');}catch(e){}}
+function load(){try{const r=localStorage.getItem('tp_sets');if(r)tyreSets=JSON.parse(r);selectedId=localStorage.getItem('tp_sel')||(tyreSets[0]?.id||null);}catch(e){}}
+
+// ── Helpers ──
+function parseFn(fn){
+  const n=fn.replace('.csv','').trim(),p=n.split('_-_');
+  const g=p[0]?.trim()||'?',l=p[1]?.trim()||'?',loc=p[2]?.trim()||'?',last=p[3]?.trim()||'';
+  const dm=last.match(/(\d{4}-\d{2}-\d{2})/);
+  let stg='?',df='?';
+  if(dm){const dr=dm[1];stg=last.replace(dr,'').replace(/^_+|_+$/g,'').trim()||'?';const[y,m,d]=dr.split('-');df=`${d}/${m}/${y}`;}
+  else stg=last;
+  return{globalSet:g,localSet:l,location:loc,stage:stg,dateFormatted:df};
+}
+function labShort(m){return`${m.globalSet}-${m.localSet} · ${m.location} · Etapa #${m.stage} · ${m.dateFormatted}`;}
+function labFull(m){return`Global ${m.globalSet} · Local ${m.localSet} · Etapa #${m.stage}: ${m.location} · ${m.dateFormatted}`;}
+function getMs(data,w){return[...new Set(data.filter(r=>r.Wheel===w).map(r=>r.Measurement))].sort((a,b)=>a-b);}
+function allMs(data){return[...new Set(data.map(r=>r.Measurement))].sort((a,b)=>a-b);}
+function toast(msg,type='ok'){const e=document.getElementById('toast');e.textContent=msg;e.className='toast '+type;e.style.display='block';setTimeout(()=>e.style.display='none',2500);}
+function getPrev(data,w,m){const ms=getMs(data,w);const i=ms.indexOf(m);return i<=0?null:data.find(r=>r.Wheel===w&&r.Measurement===ms[i-1]);}
+
+// ── CSV ──
+function handleFiles(files){
+  Array.from(files).forEach(f=>{
+    const reader=new FileReader();
+    reader.onload=e=>{
+      try{
+        const res=Papa.parse(e.target.result,{header:true,skipEmptyLines:true,dynamicTyping:true});
+        const meta=parseFn(f.name),id=f.name+'_'+Date.now();
+        const entry={id,filename:f.name,meta,data:res.data,label:labShort(meta),labelFull:labFull(meta)};
+        const ex=tyreSets.findIndex(s=>s.filename===f.name);
+        if(ex>=0){entry.id=tyreSets[ex].id;tyreSets[ex]=entry;}else tyreSets.push(entry);
+        if(!selectedId)selectedId=entry.id;
+        save();renderAll();toast('✓ '+f.name);
+      }catch(err){toast('✗ '+f.name+': '+err.message,'err');}
+    };
+    reader.readAsText(f);
+  });
+}
+
+// ── Meas filter ──
+function buildFilter(){
+  const bar=document.getElementById('measBar'),chips=document.getElementById('measChips');
+  const cur=tyreSets.find(s=>s.id===selectedId);
+  if(!cur||activeTab==='comparison'){bar.classList.remove('show');return;}
+  bar.classList.add('show');
+  const ms=allMs(cur.data);
+  if(!visibleM.size||![...visibleM].some(v=>ms.includes(v)))visibleM=new Set(ms);
+  chips.innerHTML=ms.map(m=>`<span class="meas-chip ${visibleM.has(m)?'on':'off'}" data-m="${m}">M${m}</span>`).join('');
+  chips.querySelectorAll('.meas-chip').forEach(c=>{
+    c.onclick=()=>{const m=+c.dataset.m;visibleM.has(m)?visibleM.delete(m):visibleM.add(m);buildFilter();renderContent();};
+  });
+  document.getElementById('measAll').onclick=()=>{visibleM=new Set(ms);buildFilter();renderContent();};
+  document.getElementById('measNone').onclick=()=>{visibleM.clear();buildFilter();renderContent();};
+  document.getElementById('measFL').onclick=()=>{visibleM=new Set(ms.length?[ms[0],ms[ms.length-1]]:[]);buildFilter();renderContent();};
+}
+
+// ── Render ──
+function renderAll(){renderSidebar();buildFilter();renderContent();}
+
+function renderSidebar(){
+  document.getElementById('setCount').textContent=tyreSets.length;
+  const list=document.getElementById('setList');
+  list.innerHTML=tyreSets.length===0?'<div style="font-size:11px;color:#444;padding:6px 0">No data loaded</div>'
+    :tyreSets.map(s=>`<div class="set-item ${s.id===selectedId?'active':''}" onclick="selectSet('${s.id}')">
+      <span class="label">${s.label}</span><span class="del" onclick="event.stopPropagation();deleteSet('${s.id}')">✕</span></div>`).join('');
+  document.getElementById('compSection').style.display=activeTab==='comparison'?'block':'none';
+  if(activeTab==='comparison')updComp();
+  const cur=tyreSets.find(s=>s.id===selectedId);
+  const ss=document.getElementById('statsSection');
+  if(cur&&activeTab!=='comparison'){ss.style.display='block';renderStats(cur);}else ss.style.display='none';
+}
+
+function updComp(){
+  ['compA','compB'].forEach(id=>{const el=document.getElementById(id),v=el.value;
+    el.innerHTML='<option value="">Select...</option>'+tyreSets.map(s=>`<option value="${s.id}">${s.label}</option>`).join('');el.value=v;});
+  updCM('compA','compMA');updCM('compB','compMB');
+}
+function updCM(sid,mid){
+  const s=document.getElementById(sid).value,el=document.getElementById(mid),v=el.value;
+  const set=tyreSets.find(x=>x.id===s);el.innerHTML='<option value="mean">Mean</option>';
+  if(set)allMs(set.data).forEach(m=>{el.innerHTML+=`<option value="${m}">M${m}</option>`;});el.value=v||'mean';
+}
+
+function renderStats(set){
+  const ms=allMs(set.data);
+  let h='<table class="stats-table"><thead><tr>';
+  ['Wheel','Stint','H1','H2','H3','H4','H5','Avg','Δ Avg'].forEach(c=>h+=`<th>${c}</th>`);
+  h+='</tr></thead><tbody>';
+  WHEELS.forEach(w=>{let pa=null;ms.forEach(m=>{
+    const row=set.data.find(r=>r.Wheel===w&&r.Measurement===m);if(!row)return;
+    const vals=HCOLS.map(c=>row[c]),avg=vals.reduce((s,v)=>s+v,0)/vals.length;
+    const d=pa!==null?(avg-pa):null,ds=d!==null?d.toFixed(3):'—',dc=d===null?'neutral':d<0?'neg':'pos';
+    h+=`<tr><td class="w-${w.toLowerCase()}">${w}</td><td>${m}</td>${vals.map(v=>`<td>${v}</td>`).join('')}<td class="avg">${avg.toFixed(3)}</td><td class="${dc}">${ds}</td></tr>`;
+    pa=avg;});});
+  h+='</tbody></table>';document.getElementById('statsWrap').innerHTML=h;
+}
+
+function renderContent(){
+  const c=document.getElementById('content'),cur=tyreSets.find(s=>s.id===selectedId);
+  if(activeTab==='profiles'){if(!cur){c.innerHTML='<div class="empty-state">Upload a CSV and select a set</div>';return;}renderProfiles(c,cur);}
+  else if(activeTab==='delta'){if(!cur){c.innerHTML='<div class="empty-state">Upload a CSV and select a set</div>';return;}renderDelta(c,cur);}
+  else if(activeTab==='comparison')renderComp(c);
+}
+
+// ═══════════════════════════════════════════════════════════════
+// PROFILES
+// ═══════════════════════════════════════════════════════════════
+function renderProfiles(container,set){
+  const ams=allMs(set.data);
+  if(!ams.some(m=>visibleM.has(m))){
+    container.innerHTML='<div class="empty-state">Select at least one measurement</div>';
+    return;
+  }
+  
+  container.innerHTML=`<div class="plot-title">${set.labelFull||set.label}</div><div class="plot-grid">${WHEELS.map(w=>`<div class="plot-cell" id="plot-${w}"></div>`).join('')}</div>`;
+
+  requestAnimationFrame(()=>{
+    WHEELS.forEach(w=>{
+      const ams=getMs(set.data,w),ms=ams.filter(m=>visibleM.has(m));
+      const shades=hslShades(WHEEL_HUES[w],ams.length);
+      const isFL=m=>m===ams[0], isLL=m=>m===ams[ams.length-1];
+
+      const origW=[],origS=[],origO=[];
+
+      const traces=ms.map(m=>{
+        const row=set.data.find(r=>r.Wheel===w&&r.Measurement===m);if(!row)return null;
+        const idx=ams.indexOf(m), y=HCOLS.map(h=>row[h]);
+        const prev=getPrev(set.data,w,m);
+        const ht=HCOLS.map((h,hi)=>{
+          let t=`<b>M${m}</b> ${h}: ${y[hi].toFixed(2)} mm`;
+          if(prev){const d=(row[h]-prev[h]).toFixed(3);t+=` (Δ ${d>=0?'+':''}${d})`;}
+          return t;
+        });
+
+        const emph=isFL(m)||isLL(m);
+        const lw=emph?3:1.6, ms2=emph?7:4;
+        origW.push(lw);origS.push(ms2);origO.push(1);
+
+        return{
+          x:XPOS,y,type:'scatter',mode:'lines+markers+text',name:`M${m}`,
+          line:{color:shades[idx],width:lw,dash:DASHES[idx%DASHES.length]},
+          marker:{symbol:MARKERS[idx%MARKERS.length],size:ms2,color:shades[idx],line:{width:emph?1.2:0.5,color:'rgba(255,255,255,0.5)'}},
+          text:HCOLS.map((_,i)=>i===4?` M${m}`:''),textposition:'middle right',
+          textfont:{size:9,color:shades[idx],family:"Consolas,monospace"},
+          hovertext:ht,hoverinfo:'text',
+          hoverlabel:{bgcolor:'#1a1a2e',bordercolor:shades[idx],font:{size:11,color:'#eee'}},
+        };
+      }).filter(Boolean);
+
+      const layout={...PLOTLY_BASE,
+        title:{text:WCOLORS[w].title,font:{size:13,color:WCOLORS[w].base},x:0.5},
+        height:Math.max(280,(window.innerHeight-180)/2),
+        margin:{...PLOTLY_BASE.margin,r:52},
+      };
+
+      Plotly.newPlot(`plot-${w}`,traces,layout,PCFG);
+
+      const el=document.getElementById(`plot-${w}`);
+      el.on('plotly_hover',ev=>{
+        const ci=ev.points[0].curveNumber;
+        Plotly.restyle(`plot-${w}`,{
+          'line.width':traces.map((_,i)=>i===ci?3.5:1),
+          'marker.size':traces.map((_,i)=>i===ci?9:3),
+          opacity:traces.map((_,i)=>i===ci?1:0.18),
+        });
+      });
+      el.on('plotly_unhover',()=>{
+        Plotly.restyle(`plot-${w}`,{
+          'line.width':origW,'marker.size':origS,opacity:origO,
+        });
+      });
+    });
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════
+// DELTA
+// ═══════════════════════════════════════════════════════════════
+function renderDelta(container,set){
+  const ams=allMs(set.data),ms=ams.filter(m=>visibleM.has(m));
+  if(ms.length<2){container.innerHTML='<div class="empty-state">Need ≥2 visible measurements</div>';return;}
+  container.innerHTML=`<div class="plot-title">Wear Delta — ${set.labelFull||set.label}</div><div class="plot-grid">${WHEELS.map(w=>`<div class="plot-cell" id="delta-${w}"></div>`).join('')}</div>`;
+
+  requestAnimationFrame(()=>{
+    WHEELS.forEach(w=>{
+      const wms=getMs(set.data,w).filter(m=>visibleM.has(m));
+      const shades=hslShades(WHEEL_HUES[w],Math.max(wms.length-1,1));
+      const traces=[];
+      for(let i=1;i<wms.length;i++){
+        const prev=set.data.find(r=>r.Wheel===w&&r.Measurement===wms[i-1]);
+        const curr=set.data.find(r=>r.Wheel===w&&r.Measurement===wms[i]);
+        if(!prev||!curr)continue;
+        traces.push({x:XPOS,y:HCOLS.map(h=>+(curr[h]-prev[h]).toFixed(4)),
+          type:'bar',name:`M${wms[i-1]}→M${wms[i]}`,
+          marker:{color:shades[i-1],line:{width:0.5,color:'rgba(255,255,255,0.15)'}},
+          hovertemplate:`<b>${w} M${wms[i-1]}→M${wms[i]}</b><br>%{x}: %{y:.3f} mm<extra></extra>`,
+          hoverlabel:{bgcolor:'#1a1a2e',font:{size:11,color:'#eee'}},
+        });
+      }
+      const layout={...PLOTLY_BASE,
+        title:{text:`${WCOLORS[w].title} — Delta`,font:{size:13,color:WCOLORS[w].base},x:0.5},
+        height:Math.max(280,(window.innerHeight-180)/2),barmode:'group',
+        showlegend:traces.length>1,
+        legend:{bgcolor:'rgba(0,0,0,0.3)',bordercolor:'rgba(255,255,255,0.08)',borderwidth:1,font:{size:9,color:'#aaa'},orientation:'h',y:-0.18},
+        yaxis:{...PLOTLY_BASE.yaxis,title:{text:'Δ Depth (mm)',font:{size:10,color:'#777'}}},
+        shapes:[{type:'line',x0:0.5,x1:5.5,y0:0,y1:0,line:{color:'#444',width:1}}],
+      };
+      Plotly.newPlot(`delta-${w}`,traces,layout,PCFG);
+    });
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════
+// COMPARISON
+// ═══════════════════════════════════════════════════════════════
+function renderComp(container){
+  const aId=document.getElementById('compA').value,bId=document.getElementById('compB').value;
+  const sA=tyreSets.find(s=>s.id===aId),sB=tyreSets.find(s=>s.id===bId);
+  if(!sA||!sB){container.innerHTML='<div class="empty-state">Select two sets in the sidebar</div>';return;}
+  const mA=document.getElementById('compMA').value,mB=document.getElementById('compMB').value;
+  container.innerHTML=`<div class="plot-title">Set Comparison</div>
+    <div class="comp-legend"><span class="solid">▬ ${sA.label} (${mA==='mean'?'Mean':'M'+mA})</span>
+    <span class="vs">vs</span><span class="dashed">┅ ${sB.label} (${mB==='mean'?'Mean':'M'+mB})</span></div>
+    <div class="plot-grid">${WHEELS.map(w=>`<div class="plot-cell" id="comp-${w}"></div>`).join('')}</div>`;
+
+  requestAnimationFrame(()=>{
+    WHEELS.forEach(w=>{
+      function gY(set,m){
+        const rows=set.data.filter(r=>r.Wheel===w);
+        if(m==='mean')return HCOLS.map(h=>{const v=rows.map(r=>r[h]);return v.length?+(v.reduce((s,x)=>s+x,0)/v.length).toFixed(3):null;});
+        const row=rows.find(r=>r.Measurement===+m);return row?HCOLS.map(h=>row[h]):[null,null,null,null,null];
+      }
+      const traces=[
+        {x:XPOS,y:gY(sA,mA),type:'scatter',mode:'lines+markers',name:'Set A',
+          line:{color:WCOLORS[w].base,width:3},marker:{symbol:'circle',size:8,color:WCOLORS[w].base,line:{width:1.5,color:'#fff'}},
+          hovertemplate:`<b>${w} Set A</b><br>%{y:.3f} mm<extra></extra>`},
+        {x:XPOS,y:gY(sB,mB),type:'scatter',mode:'lines+markers',name:'Set B',
+          line:{color:WCOLORS[w].base,width:3,dash:'dash'},marker:{symbol:'diamond-open',size:8,color:WCOLORS[w].base,line:{width:2,color:WCOLORS[w].base}},
+          hovertemplate:`<b>${w} Set B</b><br>%{y:.3f} mm<extra></extra>`},
+      ];
+      const layout={...PLOTLY_BASE,
+        title:{text:WCOLORS[w].title,font:{size:13,color:WCOLORS[w].base},x:0.5},
+        height:Math.max(280,(window.innerHeight-180)/2),
+        showlegend:w==='FL',legend:{bgcolor:'rgba(0,0,0,0.3)',bordercolor:'rgba(255,255,255,0.08)',borderwidth:1,font:{size:10,color:'#aaa'}},
+      };
+      Plotly.newPlot(`comp-${w}`,traces,layout,PCFG);
+    });
+  });
+}
+
+// ── Events ──
+function selectSet(id){selectedId=id;visibleM.clear();save();renderAll();}
+function deleteSet(id){tyreSets=tyreSets.filter(s=>s.id!==id);if(selectedId===id)selectedId=tyreSets[0]?.id||null;visibleM.clear();save();renderAll();}
+
+const uploadBox=document.getElementById('uploadBox'),fileInput=document.getElementById('fileInput');
+uploadBox.onclick=()=>fileInput.click();
+uploadBox.ondragover=e=>{e.preventDefault();uploadBox.style.borderColor='rgba(255,255,255,0.3)';};
+uploadBox.ondragleave=()=>uploadBox.style.borderColor='rgba(255,255,255,0.12)';
+uploadBox.ondrop=e=>{e.preventDefault();uploadBox.style.borderColor='rgba(255,255,255,0.12)';handleFiles(e.dataTransfer.files);};
+fileInput.onchange=e=>handleFiles(e.target.files);
+
+document.querySelectorAll('.tab').forEach(b=>{
+  b.onclick=()=>{document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));b.classList.add('active');activeTab=b.dataset.tab;renderAll();};
+});
+
+['compA','compB'].forEach(id=>{document.getElementById(id).onchange=()=>{updCM('compA','compMA');updCM('compB','compMB');renderContent();};});
+['compMA','compMB'].forEach(id=>{document.getElementById(id).onchange=()=>renderContent();});
+
+const sidebar=document.getElementById('sidebar'),sbOpen=document.getElementById('sidebarOpen');
+document.getElementById('sidebarClose').onclick=()=>{sidebar.classList.add('collapsed');sbOpen.style.display='flex';setTimeout(renderContent,280);};
+sbOpen.onclick=()=>{sidebar.classList.remove('collapsed');sbOpen.style.display='none';setTimeout(renderContent,280);};
+
+let rt;window.onresize=()=>{clearTimeout(rt);rt=setTimeout(renderContent,200);};
+
+// ── DB ──
+document.getElementById('btnExport').onclick=()=>{
+  if(!tyreSets.length){toast('No data','err');return;}
+  const b=new Blob([JSON.stringify({version:2,tyreSets,exportedAt:new Date().toISOString()},null,2)],{type:'application/json'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=`tyre_db_${new Date().toISOString().slice(0,10)}.json`;a.click();URL.revokeObjectURL(a.href);toast('Exported');
+};
+document.getElementById('btnImport').onclick=()=>document.getElementById('importInput').click();
+document.getElementById('importInput').onchange=e=>{
+  const f=e.target.files[0];if(!f)return;
+  const r=new FileReader();r.onload=ev=>{
+    try{const db=JSON.parse(ev.target.result);if(!db.tyreSets?.length)throw new Error('Invalid');
+      let n=0;db.tyreSets.forEach(s=>{s.meta=parseFn(s.filename);s.label=labShort(s.meta);s.labelFull=labFull(s.meta);
+        const ex=tyreSets.findIndex(e=>e.filename===s.filename);if(ex>=0)tyreSets[ex]=s;else{tyreSets.push(s);n++;}});
+      if(!selectedId&&tyreSets.length)selectedId=tyreSets[0].id;save();renderAll();toast(`${n} new, ${db.tyreSets.length-n} updated`);
+    }catch(err){toast('Failed: '+err.message,'err');}};
+  r.readAsText(f);e.target.value='';
+};
+document.getElementById('btnClear').onclick=()=>{if(!confirm('Clear all data?'))return;tyreSets=[];selectedId=null;visibleM.clear();save();renderAll();toast('Cleared');};
+
+// ── Init ──
+load();
+tyreSets.forEach(s=>{s.meta=parseFn(s.filename);s.label=labShort(s.meta);s.labelFull=labFull(s.meta);});
+save();renderAll();
+</script>
+</body>
+</html>
